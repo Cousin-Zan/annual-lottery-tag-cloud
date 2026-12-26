@@ -1,0 +1,32 @@
+# 运行时数据（含真实名单与中奖记录，请勿提交到仓库）
+lottery.db
+lottery.db-*
+*.db-journal
+中奖名单.csv
+抽奖日志.log
+截图备份/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# 前端构建与本地环境
+node_modules/
+/dist/
+.env.local
+.env.*.local
+config.js
+test.js
+
+# 操作系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.suo
+*.njsproj
+*.sln

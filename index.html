@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>幸运抽奖</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="screen" id="screen">
+    <!-- ======== 顶部面板：标题 / 提示 / 奖项（规整三行） ======== -->
+    <div class="top-panel">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-text">
+          <p class="brand-kicker">ANNUAL PARTY · 2026</p>
+          <h1 id="evtTitle">幸运抽奖</h1>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <span class="stat-num" id="statTotal">0</span>
+          <span class="stat-label">参与人数</span>
+        </div>
+        <div class="stat">
+          <span class="stat-num" id="statWon">0</span>
+          <span class="stat-label">已中奖</span>
+        </div>
+        <div class="stat">
+          <span class="stat-num" id="statLeft">0</span>
+          <span class="stat-label">待抽取</span>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <span class="batch-badge" id="batchLabel">本轮抽 1 人</span>
+        <button class="act-btn primary" id="btnDraw"><span class="ab-ico">✦</span> 开始新一轮</button>
+        <button class="act-btn" id="btnRoster"><span class="ab-ico">≡</span> 名单管理</button>
+        <button class="act-btn" id="btnClear"><span class="ab-ico">↻</span> 清空记录</button>
+        <button class="act-btn icon-btn" id="btnMusic" title="开启声音（背景音乐 + 抽奖音效）">♪</button>
+      </div>
+    </header>
+
+    <!-- 演示名单提示条 -->
+    <div class="demo-notice" id="demoNotice" hidden>
+      <span class="dn-dot">🔊</span>
+      <span class="dn-text">当前使用 <b id="demoCount">2000</b> 人演示名单，</span>
+      <a href="javascript:void(0)" class="dn-link" id="btnImportReal">点击导入真实名单 →</a>
+    </div>
+
+    <!-- 当前奖项条（通栏） -->
+    <div class="awardbar" id="awardbar">
+      <span class="awardbar-tag">当前奖项</span>
+      <span class="awardbar-name" id="curAwardName">一等奖</span>
+      <button class="awardbar-switch" id="btnAwardQuick" title="切换奖项">切换 ▾</button>
+      <span class="awardbar-prize" id="curAwardPrize">奖品：奖品待定</span>
+      <span class="awardbar-progress" id="curAwardProgress">已抽 0 / 0</span>
+      <span class="awardbar-spacer"></span>
+      <span class="awardbar-rule" id="awardRule">奖励规则 · 每轮 1 人 · 共 1 轮</span>
+      <button class="awardbar-set" id="btnAwards">★ 奖项设置</button>
+    </div>
+    </div><!-- /top-panel -->
+
+    <!-- 主舞台 -->
+    <main class="stage" id="stage">
+      <canvas id="particles"></canvas>
+      <div class="stage-glow"></div>
+
+      <!-- 3D 标签云滚球 -->
+      <div class="tagcloud" id="tagcloud">
+        <canvas id="tagcanvas"></canvas>
+        <div id="tags"></div>
+        <div class="tagcloud-hint" id="tagcloudHint">点击右侧「开始抽奖」抽取幸运儿</div>
+      </div>
+
+      <div class="stage-empty" id="stageEmpty" hidden>
+        <div class="empty-ring"><span>✦</span></div>
+        <p class="empty-title">好运即将降临</p>
+        <p class="empty-sub">点击右侧「开始抽奖」抽取幸运儿</p>
+      </div>
+
+      <!-- 滚动区 -->
+      <div class="roll-area" id="rollArea" hidden></div>
+
+      <!-- 中奖揭晓：全屏遮罩 + 中央卡片（参考 12-04） -->
+      <div class="reveal" id="reveal" hidden>
+        <canvas class="reveal-confetti" id="revealConfetti"></canvas>
+        <div class="reveal-card" id="revealCard">
+          <div class="reveal-label">🎉 恭喜中奖 🎉</div>
+          <div class="reveal-award" id="revealAward"></div>
+          <div class="reveal-list" id="revealList"></div>
+          <div class="reveal-tip">点击任意处继续</div>
+        </div>
+      </div>
+    </main>
+
+    <!-- 中奖记录侧栏 -->
+    <aside class="sidebar">
+      <div class="sidebar-title">
+        <span>🏆 中奖记录</span>
+        <span class="sidebar-count" id="sideCount">0</span>
+      </div>
+      <div class="sidebar-sub">实时更新 · 自动保存</div>
+      <div class="winner-list" id="winnerList">
+        <div class="winner-empty">
+          <div class="we-title">暂无中奖记录</div>
+          <div class="we-sub">砸开金蛋后自动记录在这里</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 底部跑马灯 -->
+    <footer class="ticker">
+      <div class="ticker-viewport">
+        <div class="ticker-track" id="tickerTrack"></div>
+      </div>
+      <div class="ticker-copy">Copyright © 2026 · cousin_zan · All Rights Reserved</div>
+    </footer>
+
+    <!-- ============ 弹窗 ============ -->
+    <!-- 奖项设置 -->
+    <div class="modal-mask" id="modalAwards" hidden>
+      <div class="modal wide">
+        <div class="modal-head"><h2>奖项设置</h2><button class="modal-x" data-close>✕</button></div>
+        <div class="modal-body">
+          <p class="award-desc">设置奖项名称、奖品、每轮人数和抽取轮数；每轮人数固定，总人数自动按“每轮人数 × 轮数”计算。勾选左侧圆点可设为当前奖项。</p>
+          <div class="awards-head"><span>当前</span><span>奖项名称</span><span>奖品</span><span>每轮人数</span><span>轮数</span><span>进度</span><span></span></div>
+          <div class="award-edit-list" id="awardEditList"></div>
+          <button class="btn ghost add-award" id="btnAddAward">＋ 添加奖项</button>
+        </div>
+        <div class="modal-foot">
+          <button class="btn ghost" data-close>取消</button>
+          <button class="btn primary" id="btnSaveAwards">保存设置</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 名单管理 -->
+    <div class="modal-mask" id="modalRoster" hidden>
+      <div class="modal wide">
+        <div class="modal-head"><h2>名单管理</h2><button class="modal-x" data-close>✕</button></div>
+        <div class="modal-body">
+          <p class="hint">每行一位，格式：<b>工号 姓名 部门</b>（可从 Excel 直接复制，分隔符支持空格/制表符/逗号）。仅填姓名时工号自动生成。也可直接选择 CSV 文件导入。</p>
+          <textarea id="rosterText" class="roster-text" rows="10" placeholder="1 张三 产品研发中心&#10;2 李四 市场营销部&#10;3 王五 行政部"></textarea>
+          <input type="file" id="csvFile" accept=".csv,text/csv,text/plain" hidden />
+          <div class="roster-actions">
+            <button class="btn ghost" id="btnPickCsv">选择 CSV 文件</button>
+            <button class="btn primary" id="btnImportRoster">导入名单</button>
+            <button class="btn ghost" id="btnDemo">生成演示名单</button>
+            <button class="btn ghost danger" id="btnClearRoster">清空名单</button>
+          </div>
+          <div class="roster-downloads">
+            <a href="/api/download/winners" target="_blank">⬇ 下载中奖名单.csv</a>
+            <a href="/api/download/log" target="_blank">⬇ 下载抽奖日志.log</a>
+            <span id="fileStat"></span>
+          </div>
+          <div class="tip" id="rosterTip">当前名单 0 人</div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn ghost" data-close>关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 确认框 -->
+    <div class="modal-mask" id="modalConfirm" hidden>
+      <div class="modal confirm">
+        <div class="modal-body">
+          <div class="confirm-ico">⚠️</div>
+          <h3 id="confirmTitle">确认操作</h3>
+          <p id="confirmText">此操作不可撤销</p>
+        </div>
+        <div class="modal-foot">
+          <button class="btn ghost" id="confirmCancel">取消</button>
+          <button class="btn primary danger" id="confirmOk">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 轻提示 -->
+    <div class="toast" id="toast" hidden></div>
+
+    <!-- 快捷切换奖项下拉 -->
+    <div class="quick-menu" id="quickMenu" hidden></div>
+
+    <audio id="bgm" src="bgm.mp3" loop preload="metadata"></audio>
+  </div>
+
+  <script src="tagcanvas.js"></script>
+  <script src="html2canvas.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
