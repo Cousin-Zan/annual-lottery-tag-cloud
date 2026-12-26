@@ -2,7 +2,7 @@
 """
 年会大屏抽奖 · 后端 API
 架构：Vue/静态前端  ->  Python Flask  ->  本地 SQLite (lottery.db)
-启动: python3 backend/app.py   ->  http://127.0.0.1:8081
+启动: python3 backend/app.py   ->  http://127.0.0.1:8002
 数据模型融合自两个项目：
   participants  抽奖工号 / 姓名 / 部门 / 是否中奖 / 照片(base64)
   winner_list   中奖记录，num 唯一防止重复中奖；allin 模式由前端显式允许多次
@@ -25,7 +25,7 @@ DB_PATH = os.path.join(APP_DIR, "lottery.db")
 WINNERS_CSV = os.path.join(APP_DIR, "中奖名单.csv")
 LOG_FILE = os.path.join(APP_DIR, "抽奖日志.log")
 SHOT_DIR = os.path.join(APP_DIR, "截图备份")
-PORT = 8081
+PORT = 8002
 FILE_LOCK = threading.Lock()
 
 # 默认奖项。key 沿用上游项目的字段语义（firstPrize 等），可自定义新增。
