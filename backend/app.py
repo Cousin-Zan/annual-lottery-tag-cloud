@@ -143,14 +143,31 @@ def normalize_round_counts(count, rounds, raw=None):
     return [per_round] * rounds
 
 
+def make_unique_award_key(name, used):
+    """按奖项名称生成唯一 key，避免不同奖项共用 key 导致无法切换。"""
+    base = "award_%s" % hashlib.md5(str(name or "award").encode("utf-8")).hexdigest()[:8]
+    key, i = base, 2
+    while key in used:
+        key = "%s_%d" % (base, i)
+        i += 1
+    return key
+
+
 def get_awards(conn):
     awards = get_state(conn, "awards")
     if not isinstance(awards, list) or not awards:
         awards = [dict(a) for a in DEFAULT_AWARDS]
         set_state(conn, "awards", awards)
         conn.commit()
-    # 兼容旧数据：补齐 rounds / roundCounts，count 自动 = 每轮人数 × 轮数
+    # 兼容旧数据：补齐 rounds / roundCounts，count 自动 = 每轮人数 × 轮数；并修复重复 key
     changed = False
+    seen_keys = set()
+    for a in awards:
+        key = str(a.get("key") or "").strip()
+        if not key or key in seen_keys:
+            a["key"] = make_unique_award_key(a.get("name") or key, seen_keys)
+            changed = True
+        seen_keys.add(str(a.get("key")))
     for a in awards:
         try:
             count = max(1, min(60, int(a.get("count", 1) or 1)))
@@ -470,7 +487,7 @@ def save_awards():
     raw = data.get("awards")
     if not isinstance(raw, list):
         return fail("奖项格式错误")
-    clean, seen = [], set()
+    clean, seen, seen_keys = [], set(), set()
     for a in raw:
         if not isinstance(a, dict):
             continue
@@ -490,9 +507,10 @@ def save_awards():
         plan = normalize_round_counts(count, rounds, a.get("roundCounts"))
         per_round = plan[0]
         count = per_round * len(plan)
-        if not key:
-            key = "award_%s" % hashlib.md5(name.encode("utf-8")).hexdigest()[:8]
+        if not key or key in seen_keys:
+            key = make_unique_award_key(name, seen_keys)
         seen.add(name)
+        seen_keys.add(key)
         clean.append({"key": key, "name": name, "count": count, "prize": prize,
                       "image": clean_prize_image(a.get("image")),
                       "rounds": len(plan), "roundCounts": plan})
