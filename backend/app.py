@@ -10,11 +10,13 @@
 """
 import base64
 import csv
+import hashlib
 import json
 import os
 import random
 import re
 import sqlite3
+import struct
 import threading
 from datetime import datetime
 
@@ -25,6 +27,7 @@ DB_PATH = os.path.join(APP_DIR, "lottery.db")
 WINNERS_CSV = os.path.join(APP_DIR, "中奖名单.csv")
 LOG_FILE = os.path.join(APP_DIR, "抽奖日志.log")
 SHOT_DIR = os.path.join(APP_DIR, "截图备份")
+PRIZE_IMG_DIR = os.path.join(APP_DIR, "奖品图")
 PORT = 8002
 FILE_LOCK = threading.Lock()
 
@@ -369,6 +372,98 @@ def save_config():
     return jsonify({"ok": True, "config": {"name": name, "number": number}})
 
 
+def clean_prize_image(raw):
+    """把前端传来的奖品图地址规范化为本地 /api/prize-image/<file>；无效则返回空。"""
+    if not isinstance(raw, str):
+        return ""
+    raw = raw.strip()
+    prefix = "/api/prize-image/"
+    if raw.startswith(prefix):
+        raw = raw[len(prefix):]
+    fname = os.path.basename(raw)
+    if not fname or not re.match(r"^[0-9A-Za-z_\-.]+$", fname) or fname in (".", ".."):
+        return ""
+    return prefix + fname if os.path.isfile(os.path.join(PRIZE_IMG_DIR, fname)) else ""
+
+
+def image_dimensions(content, ext):
+    """零依赖读取 PNG / JPG / WEBP / GIF 宽高，失败返回 None。"""
+    try:
+        if ext == ".png" and content[:8] == b"\x89PNG\r\n\x1a\n" and content[12:16] == b"IHDR":
+            return struct.unpack(">II", content[16:24])
+        if ext == ".gif" and content[:3] == b"GIF":
+            return struct.unpack("<HH", content[6:10])
+        if ext in {".jpg", ".jpeg"} and content[:2] == b"\xff\xd8":
+            i = 2
+            while i + 9 < len(content):
+                if content[i] != 0xFF:
+                    i += 1
+                    continue
+                while i < len(content) and content[i] == 0xFF:
+                    i += 1
+                marker = content[i]
+                i += 1
+                if marker in {0xD8, 0xD9} or 0xD0 <= marker <= 0xD7:
+                    continue
+                seglen = struct.unpack(">H", content[i:i + 2])[0]
+                if seglen < 2 or i + seglen > len(content):
+                    return None
+                if marker in {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                              0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}:
+                    h, w = struct.unpack(">HH", content[i + 3:i + 7])
+                    return w, h
+                i += seglen
+        if ext == ".webp" and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+            chunk = content[12:16]
+            if chunk == b"VP8X" and len(content) >= 30:
+                w = int.from_bytes(content[24:27], "little") + 1
+                h = int.from_bytes(content[27:30], "little") + 1
+                return w, h
+            if chunk == b"VP8 " and len(content) >= 30:
+                w = struct.unpack("<H", content[26:28])[0] & 0x3FFF
+                h = struct.unpack("<H", content[28:30])[0] & 0x3FFF
+                return w, h
+            if chunk == b"VP8L" and len(content) >= 25 and content[20] == 0x2F:
+                bits = int.from_bytes(content[21:25], "little")
+                return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    except Exception:
+        return None
+    return None
+
+
+@app.route("/api/awards/image", methods=["POST"])
+def upload_award_image():
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return fail("请选择图片文件")
+    ext = os.path.splitext(f.filename)[1].lower()
+    if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+        return fail("仅支持 PNG / JPG / WEBP / GIF 图片")
+    content = f.read()
+    if not content:
+        return fail("图片内容为空")
+    if len(content) > 5 * 1024 * 1024:
+        return fail("图片不能超过 5MB")
+    size = image_dimensions(content, ext)
+    if not size or size[0] <= 0 or size[1] <= 0:
+        return fail("无法读取图片尺寸，请上传 1:1 的 PNG / JPG / WEBP / GIF 图片")
+    if size[0] != size[1]:
+        return fail("奖品图必须为 1:1 正方形，当前为 %d×%d" % size)
+    os.makedirs(PRIZE_IMG_DIR, exist_ok=True)
+    fname = "%s_%s%s" % (datetime.now().strftime("%Y%m%d%H%M%S"), os.urandom(4).hex(), ext)
+    with open(os.path.join(PRIZE_IMG_DIR, fname), "wb") as fp:
+        fp.write(content)
+    log_event("奖品图上传", fname)
+    return jsonify({"ok": True, "url": "/api/prize-image/" + fname, "name": fname})
+
+
+@app.route("/api/prize-image/<filename>")
+def prize_image(filename):
+    if not re.match(r"^[0-9A-Za-z_\-.]+$", filename) or filename in (".", ".."):
+        return fail("文件名无效")
+    return send_from_directory(PRIZE_IMG_DIR, filename)
+
+
 @app.route("/api/awards/save", methods=["POST"])
 def save_awards():
     data = request.get_json(silent=True) or {}
@@ -396,9 +491,10 @@ def save_awards():
         per_round = plan[0]
         count = per_round * len(plan)
         if not key:
-            key = "award_%s" % abs(hash(name)) % 100000
+            key = "award_%s" % hashlib.md5(name.encode("utf-8")).hexdigest()[:8]
         seen.add(name)
         clean.append({"key": key, "name": name, "count": count, "prize": prize,
+                      "image": clean_prize_image(a.get("image")),
                       "rounds": len(plan), "roundCounts": plan})
     if not clean:
         return fail("至少保留一个奖项")
@@ -707,6 +803,7 @@ def draw():
         "awardKey": award.get("key", ""),
         "awardName": award.get("name", ""),
         "prize": award.get("prize", ""),
+        "image": award.get("image", ""),
         "assigned": picked,
         "won": [False] * len(picked),
         "createdAt": int(datetime.now().timestamp() * 1000),
@@ -846,10 +943,10 @@ def reset_round():
     使其回到抽奖池。用于「点了开始但未点停止就刷新页面」时避免自动落库。"""
     conn = get_conn()
     round_data = get_state(conn, "round") or {}
-    assigned = set(str(x) for x in (round_data.get("assigned", []) or []))
+    assigned = [str(x) for x in (round_data.get("assigned", []) or [])]
     flags = list(round_data.get("won", []) or [])
     # 仅释放尚未确认（未中奖）的工号；已落库的不动
-    pending_nums = {str(assigned[i]) for i, v in enumerate(flags) if not v and i < len(assigned)}
+    pending_nums = {assigned[i] for i, v in enumerate(flags) if not v and i < len(assigned)}
     if pending_nums:
         history = ensure_history(conn)
         history -= pending_nums

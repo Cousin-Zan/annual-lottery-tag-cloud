@@ -97,9 +97,20 @@
 
     <!-- 中奖记录侧栏 -->
     <aside class="sidebar">
+      <!-- 本轮奖品展示卡（无图时整卡隐藏） -->
+      <section class="prize-showcase" id="prizeShowcase" hidden>
+        <div class="prize-showcase-tag">本 轮 奖 品</div>
+        <div class="prize-showcase-img"><img id="prizeImg" alt="本轮奖品" /></div>
+        <div class="prize-showcase-title" id="prizeTitle"></div>
+        <div class="prize-showcase-prize" id="prizeText"></div>
+      </section>
+      <div class="sidebar-divider" id="sidebarDivider" hidden></div>
       <div class="sidebar-title">
-        <span>🏆 中奖记录</span>
-        <span class="sidebar-count" id="sideCount">0</span>
+        <div class="sidebar-title-left">
+          <span>🏆 中奖记录</span>
+          <span class="sidebar-count" id="sideCount">0</span>
+        </div>
+        <a class="btn-export" href="/api/download/winners" download="中奖名单.csv" title="导出中奖名单.csv"><span class="be-ico">↓</span>导出记录</a>
       </div>
       <div class="sidebar-sub">实时更新 · 自动保存</div>
       <div class="winner-list" id="winnerList">
@@ -124,8 +135,8 @@
       <div class="modal wide">
         <div class="modal-head"><h2>奖项设置</h2><button class="modal-x" data-close>✕</button></div>
         <div class="modal-body">
-          <p class="award-desc">设置奖项名称、奖品、每轮人数和抽取轮数；每轮人数固定，总人数自动按“每轮人数 × 轮数”计算。勾选左侧圆点可设为当前奖项。</p>
-          <div class="awards-head"><span>当前</span><span>奖项名称</span><span>奖品</span><span>每轮人数</span><span>轮数</span><span>进度</span><span></span></div>
+          <p class="award-desc">设置奖项名称、奖品、每轮人数和抽取轮数；每轮人数固定，总人数自动按“每轮人数 × 轮数”计算。勾选左侧圆点可设为当前奖项。奖品图需为 1:1 正方形（PNG/JPG/WEBP/GIF，≤5MB），点击方框上传，右上角 × 移除。</p>
+          <div class="awards-head"><span>当前</span><span>奖项名称</span><span>奖品</span><span>奖品图</span><span>每轮人数</span><span>轮数</span><span>进度</span><span></span></div>
           <div class="award-edit-list" id="awardEditList"></div>
           <button class="btn ghost add-award" id="btnAddAward">＋ 添加奖项</button>
         </div>

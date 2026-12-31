@@ -87,6 +87,20 @@
     const total = a.count || 0;
     $('curAwardProgress').textContent = `已抽 ${done} / ${total}`;
 
+    // 本轮奖品展示卡：跟随当前奖项，无图时整卡隐藏
+    const showcase = $('prizeShowcase');
+    if (showcase) {
+      showcase.hidden = !a.image;
+      const divider = $('sidebarDivider');
+      if (divider) divider.hidden = !a.image;
+      if (a.image) {
+        const imgEl = $('prizeImg');
+        if (imgEl.getAttribute('src') !== a.image) imgEl.src = a.image;
+        $('prizeTitle').textContent = a.name;
+        $('prizeText').textContent = a.prize || '';
+      }
+    }
+
     // 奖励规则：每轮人数 × 轮数
     let per = 1, rounds = 1;
     if (Array.isArray(a.roundCounts) && a.roundCounts.length) per = Number(a.roundCounts[0]) || 1;
@@ -133,7 +147,7 @@
       box.innerHTML = '<div class="winner-empty"><div class="we-title">暂无中奖记录</div><div class="we-sub">砸开金蛋后自动记录在这里</div></div>';
     } else {
       const m = numMap();
-      box.innerHTML = state.winners.slice(0, 60).map((w) => {
+      box.innerHTML = state.winners.map((w) => {
         const p = m[w.num];
         const tier = awardTier(w.awardName);
         const avatar = p && p.photo
@@ -144,6 +158,8 @@
           <small>工号 ${esc(w.num)}${w.dept ? ' · ' + esc(w.dept) : ''}</small></div></div>`;
       }).join('');
     }
+    // 渲染完直接滚到底部（保持最新在顶部，滚动位置对齐列表底端）
+    box.scrollTop = box.scrollHeight;
     // 跑马灯（两段内容交替循环，见 renderTicker）
     renderTicker();
   }
@@ -249,7 +265,7 @@
   // ---------------- 3D 标签云滚球 ----------------
   const CLOUD_MAX = 400;        // 球面上同时渲染的标签数（1080p 下清晰度与观感的平衡）
   const SWAP_INTERVAL = 500;    // 换名检查间隔（毫秒）：跟随缓慢自转，节奏柔和
-  const SWAP_PER_TICK = 4;      // 每次检查最多替换的背面标签数
+  const SWAP_PER_TICK = 8;      // 每次检查最多替换的背面标签数
   const SWAP_COOLDOWN = 9000;   // 同一标签两次替换的最小间隔（毫秒）
   const FADE_DURATION = 700;    // 渐隐渐出单程时长（毫秒）：淡出 700ms + 淡入 700ms
   function tagSpeed() {
@@ -456,6 +472,27 @@
     ballRollFast();
   }
 
+  // 揭晓名单完整矩阵：能拆成 r 排 × c 列就走 Grid，否则保持流式居中
+  function chooseGrid(n) {
+    if (n <= 6) return null;
+    const vw = window.innerWidth;
+    const cardW = Math.min(1820, vw * 0.95);
+    const padX = Math.min(54, vw * 0.0281);
+    const colGap = Math.min(12, vw * 0.00625);
+    const cellWidth = (c) => (cardW - padX * 2 - (c - 1) * colGap) / c;
+    const cands = [];
+    for (let r = 2; r <= 5; r++) {
+      for (let c = 5; c <= 10; c++) {
+        if (r * c !== n || r > c) continue;
+        if (cellWidth(c) < 155) continue; // 单条过窄则放弃该分解
+        cands.push({ rows: r, cols: c, score: Math.abs(c / r - 1.6) + r * 0.08 });
+      }
+    }
+    if (!cands.length) return null;
+    cands.sort((a, b) => a.score - b.score);
+    return cands[0];
+  }
+
   // 揭晓：全屏遮罩 + 中央名单卡片（参考 12-04）
   function showReveal(people, awardName, prize, roundNo) {
     clearInterval(rollTimer);
@@ -466,19 +503,46 @@
     $('stageEmpty').hidden = true;
     $('rollArea').hidden = true;
     const card = $('revealCard');
-    card.classList.remove('tier-plat', 'tier-gold', 'tier-silver', 'tier-bronze', 'tier-purple', 'tier-teal', 'tier-slate');
+    card.classList.remove('tier-plat', 'tier-gold', 'tier-silver', 'tier-bronze', 'tier-purple', 'tier-teal', 'tier-slate',
+      'cols-5', 'cols-6', 'cols-7', 'cols-8', 'cols-9', 'cols-10', 'grid-squeeze');
     card.classList.add('tier-' + awardTier(awardName));
-    card.classList.toggle('is-compact', people.length > 12);
-    // 人数少时竖排一列更聚焦；人数多时仍用居中多行，避免卡片过高
-    $('revealList').classList.toggle('is-vertical', people.length <= 6);
+    card.style.removeProperty('--row-h');
+    card.style.removeProperty('--row-gap');
+    const grid = chooseGrid(people.length);
+    const list = $('revealList');
+    const vh = window.innerHeight;
+    const ROW_H = { 2: 108, 3: 90, 4: 76, 5: 64 };
+    const ROW_GAP = { 2: 22, 3: 18, 4: 15, 5: 13 };
+    if (grid) {
+      card.classList.add('cols-' + grid.cols);
+      card.style.setProperty('--row-h', Math.max(40, Math.round(ROW_H[grid.rows] * vh / 1080)) + 'px');
+      card.style.setProperty('--row-gap', Math.round(ROW_GAP[grid.rows] * vh / 1080) + 'px');
+    } else if (people.length > 6) {
+      const rows = Math.ceil(people.length / 5);
+      card.style.setProperty('--row-h', Math.max(34, Math.min(64, Math.round(600 * vh / 1080 / rows))) + 'px');
+      card.style.setProperty('--row-gap', Math.max(6, Math.round(10 * vh / 1080)) + 'px');
+    } else {
+      card.style.setProperty('--row-gap', Math.max(8, Math.round(14 * vh / 1080)) + 'px');
+    }
+    list.className = 'reveal-list';
+    // 人数少时竖排一列更聚焦；能拆成完整矩形时按 Grid 排布，否则流式居中
+    list.classList.toggle('is-vertical', people.length <= 6);
+    if (grid) { list.classList.add('is-grid'); list.style.setProperty('--cols', grid.cols); }
+    else list.style.removeProperty('--cols');
     $('revealAward').textContent = (awardName || '中奖') + (prize ? ' · ' + prize : '');
-    $('revealList').innerHTML = people.map((p, i) => `
+    const noPrefix = grid && grid.cols >= 8 ? '' : '工号 ';
+    list.innerHTML = people.map((p, i) => `
       <div class="reveal-item" style="--i:${i}">
         <span class="reveal-person">${esc(p.name || p.num)}</span>
-        <span class="reveal-no">工号 ${esc(p.num)}</span>
+        <span class="reveal-no">${noPrefix}${esc(p.num)}</span>
       </div>`).join('');
     $('reveal').hidden = false;
     fitRevealText();
+    // 一屏兜底：仅在超高时收紧
+    if (card.scrollHeight > Math.min(960, vh * 0.88)) {
+      card.classList.add('grid-squeeze');
+      fitRevealText();
+    }
     // 重放入场动画
     card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
     sfxPlayD(); // 名单出现：播 D（揭晓尾音）
@@ -767,6 +831,14 @@
     const rounds = Math.max(1, Math.min(maxRounds, Number(a.rounds) || 1));
     return { per, rounds };
   }
+  // 奖品图上传单元格（参考 8001：36×36 虚线框，1:1 校验后走 /api/awards/image）
+  function awardImageCell(url) {
+    return `<div class="award-image-cell${url ? ' has-image' : ''}" title="点击上传奖品图（需 1:1 正方形）">
+      ${url ? `<img src="${esc(url)}" alt="奖品图" /><button class="award-image-clear" type="button" title="移除奖品图">×</button>` : '<span>＋</span>'}
+      <input class="award-image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
+      <input class="award-image-url" value="${esc(url)}" />
+    </div>`;
+  }
   function awardRow(a, i) {
     const { per, rounds } = awardPlan(a);
     const checked = state.currentAward && state.currentAward.key === a.key ? 'checked' : '';
@@ -776,11 +848,28 @@
       <input type="radio" name="curAward" class="a-current" title="设为当前奖项" ${checked} />
       <input class="a-name" placeholder="如：特等奖" value="${esc(a.name)}" />
       <input class="a-prize" placeholder="如：iPhone 16 Pro" value="${esc(a.prize || '')}" />
+      ${awardImageCell(a.image || '')}
       <input class="a-per" type="number" min="1" max="60" value="${per}" title="每轮抽取人数" />
       <input class="a-rounds" type="number" min="1" max="${Math.floor(60 / per)}" value="${rounds}" title="抽取轮数" />
       <span class="a-progress${done >= total ? ' done' : ''}">${done}/${total}</span>
       <button class="a-del" title="删除该奖项" type="button">✕</button>
     </div>`;
+  }
+  async function uploadAwardImageFile(file, cell) {
+    cell.dataset.uploading = '1';
+    cell.innerHTML = '<span>…</span>';
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch(API + '/api/awards/image', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok || data.ok === false) throw new Error(data.error || '上传失败');
+      cell.outerHTML = awardImageCell(data.url);
+      toast('奖品图已上传，点「保存设置」生效');
+    } catch (e) {
+      cell.outerHTML = awardImageCell('');
+      toast('图片上传失败：' + e.message);
+    }
   }
   function syncAwardRow(row) {
     if (!row) return;
@@ -812,6 +901,7 @@
         key: row.dataset.key || '',
         name,
         prize: row.querySelector('.a-prize').value.trim(),
+        image: (row.querySelector('.award-image-url') || {}).value || '',
         count: per * rounds,
         rounds,
         roundCounts: Array(rounds).fill(per),
@@ -1149,13 +1239,51 @@
       }
     });
 
-    // 奖项删除按钮（含初始行）
+    // 奖项删除 / 奖品图上传与清除
     $('awardEditList').addEventListener('click', (e) => {
       if (e.target.classList.contains('a-del')) {
         const rows = $('awardEditList').querySelectorAll('.award-edit-row');
         if (rows.length > 1) e.target.closest('.award-edit-row').remove();
         else toast('至少保留一个奖项');
+        return;
       }
+      if (e.target.classList.contains('award-image-clear')) {
+        const cell = e.target.closest('.award-image-cell');
+        if (cell && !cell.dataset.uploading) {
+          cell.outerHTML = awardImageCell('');
+          toast('奖品图已移除，点「保存设置」生效');
+        }
+        return;
+      }
+      const cell = e.target.closest('.award-image-cell');
+      if (cell && !cell.dataset.uploading) {
+        const input = cell.querySelector('.award-image-input');
+        if (input) input.click();
+      }
+    });
+    // 奖品图选文件：与 8001 一致的前端 1:1 预检 + 大小限制，再走后端上传
+    $('awardEditList').addEventListener('change', (e) => {
+      if (!e.target.classList.contains('award-image-input')) return;
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const cell = e.target.closest('.award-image-cell');
+      if (cell.dataset.uploading) return;
+      const objectUrl = URL.createObjectURL(file);
+      const probe = new Image();
+      probe.onload = () => {
+        const w = probe.naturalWidth, h = probe.naturalHeight;
+        URL.revokeObjectURL(objectUrl);
+        e.target.value = '';
+        if (w !== h) return toast('奖品图需为 1:1 正方形，当前为 ' + w + '×' + h);
+        if (file.size > 5 * 1024 * 1024) return toast('图片不能超过 5MB');
+        uploadAwardImageFile(file, cell);
+      };
+      probe.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        e.target.value = '';
+        toast('无法读取该图片，请重新选择');
+      };
+      probe.src = objectUrl;
     });
     // 每轮人数/轮数/名称变化时，自动更新进度分母
     $('awardEditList').addEventListener('input', (e) => {
