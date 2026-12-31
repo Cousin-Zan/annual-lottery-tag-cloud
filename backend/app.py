@@ -31,9 +31,10 @@ PRIZE_IMG_DIR = os.path.join(APP_DIR, "奖品图")
 PORT = 8002
 FILE_LOCK = threading.Lock()
 
-# 默认奖项。key 沿用上游项目的字段语义（firstPrize 等），可自定义新增。
+# 默认奖项。key 由名称自动生成，不再使用 firstPrize 等硬编码标识。
+LEGACY_AWARD_KEYS = {"firstPrize"}
 DEFAULT_AWARDS = [
-    {"key": "firstPrize", "name": "一等奖", "count": 1, "prize": ""},
+    {"key": "", "name": "一等奖", "count": 1, "prize": ""},
 ]
 DEFAULT_CONFIG = {"name": "年会抽奖", "number": 70}
 
@@ -159,13 +160,17 @@ def get_awards(conn):
         awards = [dict(a) for a in DEFAULT_AWARDS]
         set_state(conn, "awards", awards)
         conn.commit()
-    # 兼容旧数据：补齐 rounds / roundCounts，count 自动 = 每轮人数 × 轮数；并修复重复 key
+    # 兼容旧数据：补齐 rounds / roundCounts；迁移旧版 firstPrize 与重复/空 key
     changed = False
     seen_keys = set()
+    key_map = {}
     for a in awards:
         key = str(a.get("key") or "").strip()
-        if not key or key in seen_keys:
-            a["key"] = make_unique_award_key(a.get("name") or key, seen_keys)
+        if not key or key in seen_keys or key in LEGACY_AWARD_KEYS:
+            new_key = make_unique_award_key(a.get("name") or key, seen_keys)
+            if key and key not in key_map:
+                key_map[key] = new_key
+            a["key"] = new_key
             changed = True
         seen_keys.add(str(a.get("key")))
     for a in awards:
@@ -186,6 +191,11 @@ def get_awards(conn):
             changed = True
     if changed:
         set_state(conn, "awards", awards)
+        cur = get_state(conn, "currentAward")
+        if cur in key_map:
+            set_state(conn, "currentAward", key_map[cur])
+        for old_key, new_key in key_map.items():
+            conn.execute("UPDATE winner_list SET award_key=? WHERE award_key=?", (new_key, old_key))
         conn.commit()
     return awards
 
@@ -507,7 +517,7 @@ def save_awards():
         plan = normalize_round_counts(count, rounds, a.get("roundCounts"))
         per_round = plan[0]
         count = per_round * len(plan)
-        if not key or key in seen_keys:
+        if not key or key in seen_keys or key in LEGACY_AWARD_KEYS:
             key = make_unique_award_key(name, seen_keys)
         seen.add(name)
         seen_keys.add(key)
