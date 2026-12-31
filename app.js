@@ -537,12 +537,7 @@
         <span class="reveal-no">${noPrefix}${esc(p.num)}</span>
       </div>`).join('');
     $('reveal').hidden = false;
-    fitRevealText();
-    // 一屏兜底：仅在超高时收紧
-    if (card.scrollHeight > Math.min(960, vh * 0.88)) {
-      card.classList.add('grid-squeeze');
-      fitRevealText();
-    }
+    fitRevealOneScreen(card, list, vh);
     // 重放入场动画
     card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
     sfxPlayD(); // 名单出现：播 D（揭晓尾音）
@@ -636,6 +631,46 @@
       for (const ch of el.textContent) units += /[\u4e00-\u9fff]/.test(ch) ? 1.06 : 0.62;
       if (units > 0 && avail > 0) el.style.fontSize = Math.max(12, Math.floor(Math.min(base, avail / units))) + 'px';
     });
+  }
+
+  // 一屏自适应：卡片 overflow:hidden 不出滚动条，按真实溢出逐级收紧，必要时自动加列，保证名单完整可见
+  function fitRevealOneScreen(card, list, vh) {
+    const maxH = Math.min(960, vh * 0.88) - 4; // 扣掉上下 2px 边框
+    card.classList.remove('grid-squeeze', 'grid-squeeze-2');
+    card.style.removeProperty('--item-px');
+    fitRevealText();
+    if (card.scrollWidth > card.clientWidth) card.style.setProperty('--item-px', '6px');
+    if (card.scrollHeight <= maxH) return;
+    card.classList.add('grid-squeeze');
+    fitRevealText();
+    if (card.scrollHeight <= maxH) return;
+    card.classList.add('grid-squeeze-2');
+    const squeezeRows = () => {
+      for (let i = 0; i < 8 && card.scrollHeight > maxH; i++) {
+        const k = Math.max(0.5, Math.min(0.92, (maxH - 2) / card.scrollHeight));
+        const cs = getComputedStyle(card);
+        const rowH = parseFloat(cs.getPropertyValue('--row-h')) || 48;
+        const rowGap = parseFloat(cs.getPropertyValue('--row-gap')) || 8;
+        card.style.setProperty('--row-h', Math.max(18, Math.floor(rowH * k)) + 'px');
+        card.style.setProperty('--row-gap', Math.max(2, Math.floor(rowGap * k)) + 'px');
+        fitRevealText();
+        if (card.scrollWidth > card.clientWidth) card.style.setProperty('--item-px', '6px');
+      }
+    };
+    squeezeRows();
+    // 极端矮屏 + 超多人数：行高已到下限仍超高时，增列减少行数
+    if (card.scrollHeight > maxH) {
+      const n = list.children.length;
+      const cs = getComputedStyle(card);
+      const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      const maxRows = Math.max(1, Math.floor((maxH - padY - 120) / 24));
+      list.classList.add('is-grid');
+      list.style.setProperty('--cols', String(Math.min(12, Math.max(5, Math.ceil(n / maxRows)))));
+      card.style.setProperty('--row-h', '32px');
+      card.style.setProperty('--row-gap', '4px');
+      fitRevealText();
+      squeezeRows();
+    }
   }
 
   // 待机：恢复滚球慢速旋转 + 启动姓名轮换
