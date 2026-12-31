@@ -158,8 +158,8 @@
           <small>工号 ${esc(w.num)}${w.dept ? ' · ' + esc(w.dept) : ''}</small></div></div>`;
       }).join('');
     }
-    // 渲染完直接滚到底部（保持最新在顶部，滚动位置对齐列表底端）
-    box.scrollTop = box.scrollHeight;
+    // state.winners 已按最新在前排列，渲染后停在顶部，直接看到最新抽中的记录
+    box.scrollTop = 0;
     // 跑马灯（两段内容交替循环，见 renderTicker）
     renderTicker();
   }
